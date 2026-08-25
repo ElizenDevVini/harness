@@ -1,0 +1,4 @@
+id,model,aspect,resolution,refs,out
+room,nano_banana_2,1:1,2k,reference.png,public/assets/room.png
+desk,nano_banana_2,1:1,2k,reference.png;raw/room.png,public/assets/desk_front.png (keyed)
+character,gpt_image_2,1:1,4k,reference.png;raw/room.png,public/assets/character_f16_WxH_g4x4.png (keyed + sliced)
