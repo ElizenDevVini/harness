@@ -60,6 +60,8 @@ Then append this to `~/.codex/AGENTS.md` so Codex knows when to report:
 
 The same paragraph in `~/.claude/CLAUDE.md` gives Claude rooms a task title in the caption. Hooks already cover the poses, so it is optional.
 
+Codex gates MCP tool calls behind approval. In an interactive `codex` session you approve them once and the room updates. Under `codex exec` (non-interactive) there is no one to approve, so the calls are cancelled and the room stays idle. The room still appears and disappears with the session; only the status updates need the approval. Set your Codex approval policy to allow the harness tools if you want them to fire unattended.
+
 Open `http://127.0.0.1:4880`. The hub opens it for you the first time a session joins. Set `HARNESS_NO_OPEN=1` to stop that.
 
 ## States
