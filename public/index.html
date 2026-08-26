@@ -6,12 +6,113 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Baloo+2:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main id="rooms"></main>
-<p id="empty">no agents connected. start claude or codex in a project.</p>
+
+<section class="hero" id="hero">
+  <div class="stage" id="stage">
+    <canvas id="island" aria-label="live island of agent sessions"></canvas>
+    <div id="bubbles" class="bubbles"></div>
+    <div class="hero-overlay">
+      <span class="wordmark">harness</span>
+      <p class="tagline">claude and codex sessions, living on an island, in real time</p>
+    </div>
+  </div>
+  <p id="count" class="count"></p>
+  <p id="empty" class="empty" hidden>no agents connected. start claude or codex in a project</p>
+  <div id="offshore" class="offshore" hidden></div>
+</section>
+
+<section class="legend" id="legend">
+  <h2>reading the island</h2>
+  <div class="legend-row">
+    <div class="legend-card">
+      <strong>bubble</strong>
+      <span>the agent's current line of work, floating above its plot</span>
+    </div>
+    <div class="legend-card">
+      <strong>beacon</strong>
+      <span>the pulsing glow, colored by the agent's state</span>
+    </div>
+    <div class="legend-card">
+      <strong>tide</strong>
+      <span>rises with every tool call this turn, drains when the agent stops</span>
+    </div>
+    <div class="legend-card">
+      <strong>click</strong>
+      <span>open a plot to see the full cutaway room, live</span>
+    </div>
+  </div>
+  <div class="state-key" id="stateKey"></div>
+</section>
+
+<section class="how" id="how">
+  <h2>how it works</h2>
+  <div class="diagram">
+    <div class="diagram-box">claude / codex</div>
+    <div class="diagram-arrow">&rarr;</div>
+    <div class="diagram-box">hooks / mcp</div>
+    <div class="diagram-arrow">&rarr;</div>
+    <div class="diagram-box">hub :4880</div>
+    <div class="diagram-arrow">&rarr;</div>
+    <div class="diagram-box">island</div>
+  </div>
+  <div class="how-copy">
+    <p>Hooks mirror every Claude Code tool call into the room, so Claude does not have to remember to report anything.</p>
+    <p>MCP tools let either agent report a task, a status, or a finish, whenever it wants to.</p>
+    <p>The hub keeps rooms in memory and streams every change to this page over server-sent events. All of it runs on your machine.</p>
+  </div>
+</section>
+
+<section class="gallery-section" id="gallery-section">
+  <h2>states</h2>
+  <div class="gallery" id="gallery"></div>
+</section>
+
+<section class="install" id="install">
+  <h2>install</h2>
+  <pre class="code-block">git clone https://github.com/ElizenDevVini/harness
+cd harness
+npm install</pre>
+
+  <h3>claude code</h3>
+  <pre class="code-block">claude mcp add -s user harness -- node "$PWD/mcp.js" --agent claude</pre>
+  <p class="install-note">Then add hooks to <code>~/.claude/settings.json</code> (replace the path):</p>
+  <details class="hooks-details">
+    <summary>hooks json</summary>
+    <pre class="code-block">"hooks": {
+  "SessionStart":     [{ "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "PreToolUse":       [{ "matcher": "", "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "PostToolUse":      [{ "matcher": "", "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "Notification":     [{ "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }],
+  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "node /path/to/harness/hook.js", "timeout": 5 }] }]
+}</pre>
+  </details>
+
+  <h3>codex</h3>
+  <pre class="code-block">codex mcp add harness -- node "$PWD/mcp.js" --agent codex</pre>
+  <p class="install-note">Then append this to <code>~/.codex/AGENTS.md</code> so Codex knows when to report:</p>
+  <blockquote class="agents-note">A harness room visualizes this session. When you begin a task call harness_task with a short title. When your activity changes (reading, typing, running, thinking, waiting) call harness_status with that state and a one-line note. When finished call harness_done with a one-line summary.</blockquote>
+  <p class="approval-note">Codex gates MCP tool calls behind approval. In an interactive <code>codex</code> session you approve them once and the room updates. Under <code>codex exec</code> (non-interactive) there is no one to approve, so the calls are cancelled and the room stays idle. The room still appears and disappears with the session; only the status updates need the approval. Set your Codex approval policy to allow the harness tools if you want them to fire unattended.</p>
+</section>
+
+<footer class="footer">
+  <a href="https://github.com/ElizenDevVini/harness" target="_blank" rel="noopener">github.com/ElizenDevVini/harness</a>
+  <span>runs locally, nothing leaves your machine</span>
+</footer>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="overlay-card">
+    <button class="zoom-close" id="zoomClose" aria-label="close">&times;</button>
+    <canvas id="zoom"></canvas>
+    <p class="zoom-caption" id="zoomCaption"></p>
+  </div>
+</div>
+
 <script defer src="app.js"></script>
 </body>
 </html>

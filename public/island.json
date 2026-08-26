@@ -1,0 +1,14 @@
+{
+  "image": "assets/island.png",
+  "size": [2400, 1792],
+  "bg": "#cbd8fb",
+  "plots": [
+    { "id": "fortress", "name": "fortress", "x": 1300, "y": 300,  "bubble": [1300, 120], "base": [1330, 700],  "tideMax": 150 },
+    { "id": "forest",   "name": "grove",    "x": 760,  "y": 560,  "bubble": [700, 360],  "base": [770, 780],   "tideMax": 150 },
+    { "id": "village",  "name": "ruins",    "x": 1210, "y": 800,  "bubble": [1210, 600], "base": [1210, 860],  "tideMax": 130 },
+    { "id": "mountain", "name": "peak",     "x": 955,  "y": 1000, "bubble": [955, 760],  "base": [955, 1150],  "tideMax": 150 },
+    { "id": "cave",     "name": "cave",     "x": 560,  "y": 930,  "bubble": [500, 760],  "base": [560, 990],   "tideMax": 120 },
+    { "id": "meadow",   "name": "meadow",   "x": 1660, "y": 1280, "bubble": [1660, 1080],"base": [1620, 1360], "tideMax": 140 },
+    { "id": "pond",     "name": "lake",     "x": 1420, "y": 1060, "bubble": [1470, 900], "base": [1420, 1120], "tideMax": 110 }
+  ]
+}
