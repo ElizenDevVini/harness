@@ -12,63 +12,43 @@
 <body>
 
 <section class="hero" id="hero">
-  <div class="stage" id="stage">
-    <canvas id="island" aria-label="live island of agent sessions"></canvas>
-    <div id="bubbles" class="bubbles"></div>
-    <div class="hero-overlay">
-      <span class="wordmark">harness</span>
-      <p class="tagline">claude and codex sessions, living on an island, in real time</p>
-    </div>
+  <div class="hero-head">
+    <span class="wordmark">harness</span>
+    <p class="tagline">a room that reacts to your coding agent, in real time</p>
   </div>
-  <p id="count" class="count"></p>
-  <p id="empty" class="empty" hidden>no agents connected. start claude or codex in a project</p>
-  <div id="offshore" class="offshore" hidden></div>
+  <div class="hero-stage">
+    <canvas id="heroRoom" aria-label="live agent room"></canvas>
+  </div>
+  <p class="hero-caption" id="heroCaption"></p>
 </section>
 
-<section class="legend" id="legend">
-  <h2>reading the island</h2>
-  <div class="legend-row">
-    <div class="legend-card">
-      <strong>bubble</strong>
-      <span>the agent's current line of work, floating above its plot</span>
-    </div>
-    <div class="legend-card">
-      <strong>beacon</strong>
-      <span>the pulsing glow, colored by the agent's state</span>
-    </div>
-    <div class="legend-card">
-      <strong>tide</strong>
-      <span>rises with every tool call this turn, drains when the agent stops</span>
-    </div>
-    <div class="legend-card">
-      <strong>click</strong>
-      <span>open a plot to see the full cutaway room, live</span>
-    </div>
-  </div>
-  <div class="state-key" id="stateKey"></div>
-</section>
+<section class="explainer" id="explainer">
+  <h2>how rooms work</h2>
+  <p class="lead">Each coding agent gets a room. The room reacts to what the agent does as it happens. Nothing on screen is scripted; every change is the agent actually working.</p>
 
-<section class="how" id="how">
-  <h2>how it works</h2>
-  <div class="diagram">
-    <div class="diagram-box">claude / codex</div>
-    <div class="diagram-arrow">&rarr;</div>
-    <div class="diagram-box">hooks / mcp</div>
-    <div class="diagram-arrow">&rarr;</div>
-    <div class="diagram-box">hub :4880</div>
-    <div class="diagram-arrow">&rarr;</div>
-    <div class="diagram-box">island</div>
+  <div class="parts">
+    <div class="parts-room" id="explainerRoom"></div>
+    <div class="parts-cards">
+      <div class="part-card"><strong>Character</strong><span>acts out what the agent is doing right now: reading files, typing edits, running commands, thinking between steps, waiting on you, or finishing up.</span></div>
+      <div class="part-card"><strong>Water</strong><span>the floor floods as the agent works. Every tool call in the current turn raises the water a little. When the agent stops, it drains.</span></div>
+      <div class="part-card"><strong>Screen</strong><span>shows the last thing the agent touched, like the file it edited or the command it ran.</span></div>
+      <div class="part-card"><strong>Clock</strong><span>real wall-clock time.</span></div>
+      <div class="part-card"><strong>Sign</strong><span>glows in the color of the current state.</span></div>
+    </div>
   </div>
-  <div class="how-copy">
-    <p>Hooks mirror every Claude Code tool call into the room, so Claude does not have to remember to report anything.</p>
-    <p>MCP tools let either agent report a task, a status, or a finish, whenever it wants to.</p>
-    <p>The hub keeps rooms in memory and streams every change to this page over server-sent events. All of it runs on your machine.</p>
-  </div>
-</section>
 
-<section class="gallery-section" id="gallery-section">
-  <h2>states</h2>
   <div class="gallery" id="gallery"></div>
+
+  <p class="origin">Claude Code reports through hooks, so every tool call shows up without the agent having to remember. Codex reports through three MCP tools it can call itself. A small local hub collects the events and streams them to this page. Everything runs on your machine.</p>
+</section>
+
+<section class="dashboard" id="dashboard">
+  <div class="dashboard-head">
+    <h2>dashboard</h2>
+    <span class="dashboard-count" id="dashboardCount"></span>
+  </div>
+  <p class="empty" id="dashboardEmpty" hidden>no agents connected. start claude or codex in a project and its room appears here.</p>
+  <div class="dashboard-grid" id="dashboardGrid"></div>
 </section>
 
 <section class="install" id="install">
@@ -97,21 +77,15 @@ npm install</pre>
   <pre class="code-block">codex mcp add harness -- node "$PWD/mcp.js" --agent codex</pre>
   <p class="install-note">Then append this to <code>~/.codex/AGENTS.md</code> so Codex knows when to report:</p>
   <blockquote class="agents-note">A harness room visualizes this session. When you begin a task call harness_task with a short title. When your activity changes (reading, typing, running, thinking, waiting) call harness_status with that state and a one-line note. When finished call harness_done with a one-line summary.</blockquote>
+  <p class="install-note">The same paragraph in <code>~/.claude/CLAUDE.md</code> gives Claude rooms a task title in the caption. Hooks already cover the poses, so it is optional.</p>
   <p class="approval-note">Codex gates MCP tool calls behind approval. In an interactive <code>codex</code> session you approve them once and the room updates. Under <code>codex exec</code> (non-interactive) there is no one to approve, so the calls are cancelled and the room stays idle. The room still appears and disappears with the session; only the status updates need the approval. Set your Codex approval policy to allow the harness tools if you want them to fire unattended.</p>
+  <p class="install-note">Open <code>http://127.0.0.1:4880</code>. The hub opens it for you the first time a session joins. Set <code>HARNESS_NO_OPEN=1</code> to stop that.</p>
 </section>
 
 <footer class="footer">
   <a href="https://github.com/ElizenDevVini/harness" target="_blank" rel="noopener">github.com/ElizenDevVini/harness</a>
   <span>runs locally, nothing leaves your machine</span>
 </footer>
-
-<div class="overlay" id="overlay" hidden>
-  <div class="overlay-card">
-    <button class="zoom-close" id="zoomClose" aria-label="close">&times;</button>
-    <canvas id="zoom"></canvas>
-    <p class="zoom-caption" id="zoomCaption"></p>
-  </div>
-</div>
 
 <script defer src="app.js"></script>
 </body>

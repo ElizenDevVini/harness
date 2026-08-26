@@ -10,20 +10,29 @@
     { dx: -60, dy: 160, phase: 2.7 },
     { dx: 320, dy: 120, phase: 4.1 },
   ];
-  const GALLERY_SAMPLES = {
+  const SAMPLES = {
     idle: { line: '', water: 0 },
-    thinking: { line: 'weighing the approach', water: 15 },
-    reading: { line: 'Read src/app.js', water: 30 },
-    typing: { line: 'Edit style.css', water: 45 },
+    thinking: { line: '', water: 10 },
+    reading: { line: 'Read server.js', water: 25 },
+    typing: { line: 'Edit router.js', water: 40 },
     running: { line: 'Bash npm test', water: 65 },
-    waiting: { line: 'needs your input', water: 55 },
-    stumble: { line: 'command failed', water: 40 },
-    done: { line: 'shipped the change', water: 85 },
+    waiting: { line: '', water: 55 },
+    stumble: { line: 'TypeError', water: 45 },
+    done: { line: 'done', water: 0 },
+  };
+  const TRIGGERS = {
+    idle: 'nothing running',
+    thinking: 'between steps, or reading a result',
+    reading: 'Read, Grep, Glob, or a web search',
+    typing: 'Edit or Write',
+    running: 'a Bash command',
+    waiting: 'a question or a permission prompt',
+    stumble: 'a tool came back with an error',
+    done: 'the agent finished its turn',
   };
 
   const images = {};
   let layout = null;
-  let island = null;
   let clockOffset = 0;
 
   // ---- room renderer, reused unchanged from the grid-of-rooms build ----
@@ -234,7 +243,7 @@
     ctx.textAlign = 'left';
   }
 
-  function renderRoomFrame(ctx, entry, t) {
+  function renderRoom(ctx, entry, t) {
     const k = ctx.canvas.width / layout.size[0];
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.imageSmoothingEnabled = true;
@@ -249,7 +258,7 @@
     drawBubbleLayer(ctx, entry, t);
   }
 
-  function sizeSquareCanvas(canvas) {
+  function sizeCanvas(canvas) {
     const dpr = window.devicePixelRatio || 1;
     const backing = Math.floor(canvas.clientWidth * dpr);
     if (backing > 0 && canvas.width !== backing) {
@@ -258,18 +267,43 @@
     }
   }
 
-  // ---- rooms + plot assignment ----
+  // ---- live rooms + dashboard cards ----
 
   const roomEntries = new Map();
-  const plotAssign = new Array(7).fill(null);
-  const keyToPlot = new Map();
+  const cardEls = new Map();
+  const dashboardEl = document.getElementById('dashboardGrid');
+  const dashboardEmptyEl = document.getElementById('dashboardEmpty');
+  const dashboardCountEl = document.getElementById('dashboardCount');
 
-  function assignPlot(key) {
-    if (keyToPlot.has(key)) return;
-    const idx = plotAssign.indexOf(null);
-    if (idx === -1) return;
-    plotAssign[idx] = key;
-    keyToPlot.set(key, idx);
+  function cardCaption(room) {
+    let text = room.agent + ' · ' + room.name;
+    const extra = room.task || room.line;
+    if (extra) text += ' · ' + extra;
+    return text;
+  }
+
+  function createCard(key) {
+    const figure = document.createElement('figure');
+    figure.className = 'room-card';
+    const canvas = document.createElement('canvas');
+    const caption = document.createElement('figcaption');
+    figure.appendChild(canvas);
+    figure.appendChild(caption);
+    dashboardEl.appendChild(figure);
+    cardEls.set(key, { figure, canvas, ctx: canvas.getContext('2d'), caption });
+  }
+
+  function removeCard(key) {
+    const card = cardEls.get(key);
+    if (!card) return;
+    card.figure.remove();
+    cardEls.delete(key);
+  }
+
+  function syncDashboard() {
+    const n = roomEntries.size;
+    dashboardEmptyEl.hidden = n > 0;
+    dashboardCountEl.textContent = n + (n === 1 ? ' room' : ' rooms');
   }
 
   function upsertRoom(room) {
@@ -277,30 +311,25 @@
     if (!entry) {
       entry = { room, shown: 0 };
       roomEntries.set(room.key, entry);
-      assignPlot(room.key);
+      createCard(room.key);
     } else {
       entry.room = room;
     }
+    cardEls.get(room.key).caption.textContent = cardCaption(room);
+    syncDashboard();
   }
 
   function leaveRoom(key) {
     roomEntries.delete(key);
-    const idx = keyToPlot.get(key);
-    if (idx !== undefined) {
-      plotAssign[idx] = null;
-      keyToPlot.delete(key);
-    }
-    if (zoomKey === key) closeZoom();
+    removeCard(key);
+    syncDashboard();
   }
 
   function syncSnapshot(d) {
     clockOffset = d.now - Date.now();
     const keys = new Set(d.rooms.map((r) => r.key));
     for (const key of [...roomEntries.keys()]) if (!keys.has(key)) leaveRoom(key);
-    const known = d.rooms.filter((r) => roomEntries.has(r.key));
-    const fresh = d.rooms.filter((r) => !roomEntries.has(r.key)).sort((a, b) => a.joinedAt - b.joinedAt);
-    for (const room of known) upsertRoom(room);
-    for (const room of fresh) upsertRoom(room);
+    for (const room of d.rooms) upsertRoom(room);
   }
 
   function connect() {
@@ -315,278 +344,100 @@
     };
   }
 
-  // ---- island canvas ----
+  // ---- hero: newest live room, or a self-cycling demo ----
 
-  const islandCanvas = document.getElementById('island');
-  const islandCtx = islandCanvas.getContext('2d');
-  const TIDE_R0 = 34;
+  const heroCanvas = document.getElementById('heroRoom');
+  const heroCtx = heroCanvas.getContext('2d');
+  const heroCaptionEl = document.getElementById('heroCaption');
+  const demoEntry = { room: { agent: 'demo', name: '', state: 'idle', line: '', water: 0, since: Date.now() }, shown: 0 };
+  let demoIndex = 0;
 
-  function sizeIslandCanvas() {
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.floor(islandCanvas.clientWidth * dpr);
-    const h = Math.floor(islandCanvas.clientHeight * dpr);
-    if (w > 0 && (islandCanvas.width !== w || islandCanvas.height !== h)) {
-      islandCanvas.width = w;
-      islandCanvas.height = h;
+  function tickDemo() {
+    demoIndex = (demoIndex + 1) % STATES.length;
+    const state = STATES[demoIndex];
+    const sample = SAMPLES[state];
+    Object.assign(demoEntry.room, { state, line: sample.line, water: sample.water, since: Date.now() });
+  }
+
+  function pickHeroEntry() {
+    if (roomEntries.size === 0) return demoEntry;
+    let best = null;
+    for (const entry of roomEntries.values()) {
+      if (!best || entry.room.seenAt > best.room.seenAt) best = entry;
     }
+    return best;
   }
 
-  function drawTideRing(ctx, plot, entry, t) {
-    const r = TIDE_R0 + (entry.shown / 100) * plot.tideMax;
-    const [bx, by] = plot.base;
-    ctx.fillStyle = 'rgba(84,182,182,0.26)';
-    ctx.beginPath();
-    ctx.ellipse(bx, by, r, r * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(190,236,228,0.32)';
-    ctx.beginPath();
-    ctx.ellipse(bx, by, r * 0.55, r * 0.55 * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
-    ctx.strokeStyle = `rgba(215,246,240,${0.2 + 0.2 * pulse})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(bx, by, r * 0.82, r * 0.82 * 0.42, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  function drawBeacon(ctx, plot, state, t) {
-    const r = 66 * (0.72 + 0.28 * Math.sin(t * 3));
-    const color = NEON[state];
-    const glow = ctx.createRadialGradient(plot.x, plot.y, 0, plot.x, plot.y, r);
-    glow.addColorStop(0, color + 'c0');
-    glow.addColorStop(1, color + '00');
-    ctx.fillStyle = glow;
-    ctx.fillRect(plot.x - r, plot.y - r, r * 2, r * 2);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(plot.x, plot.y, 9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawDimMarker(ctx, plot) {
-    ctx.fillStyle = 'rgba(38,48,74,0.22)';
-    ctx.beginPath();
-    ctx.arc(plot.x, plot.y, 7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawPlot(ctx, plot, i, t) {
-    const key = plotAssign[i];
-    if (!key) {
-      drawDimMarker(ctx, plot);
-      return;
-    }
-    const entry = roomEntries.get(key);
-    drawTideRing(ctx, plot, entry, t);
-    drawBeacon(ctx, plot, entry.room.state, t);
-  }
-
-  function drawIsland(t) {
-    const k = islandCanvas.width / island.size[0];
-    islandCtx.setTransform(k, 0, 0, k, 0, 0);
-    islandCtx.imageSmoothingEnabled = true;
-    islandCtx.clearRect(0, 0, island.size[0], island.size[1]);
-    if (images.island.loaded) {
-      islandCtx.drawImage(images.island, 0, 0, island.size[0], island.size[1]);
-    } else {
-      islandCtx.fillStyle = island.bg;
-      islandCtx.fillRect(0, 0, island.size[0], island.size[1]);
-    }
-    island.plots.forEach((plot, i) => drawPlot(islandCtx, plot, i, t));
-  }
-
-  function handleIslandClick(e) {
-    const rect = islandCanvas.getBoundingClientRect();
-    const ix = ((e.clientX - rect.left) / rect.width) * island.size[0];
-    const iy = ((e.clientY - rect.top) / rect.height) * island.size[1];
-    let bestKey = null;
-    let bestDist = 90;
-    island.plots.forEach((plot, i) => {
-      const key = plotAssign[i];
-      if (!key) return;
-      const d = Math.hypot(plot.x - ix, plot.y - iy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestKey = key;
-      }
-    });
-    if (bestKey) openZoom(bestKey);
-  }
-
-  // ---- status bubbles (DOM) ----
-
-  const bubblesEl = document.getElementById('bubbles');
-  const bubbleEls = new Map();
-
-  function makeBubbleEl() {
-    const el = document.createElement('div');
-    el.className = 'bubble';
-    el.innerHTML = '<div class="pill"><span class="dot"></span><span class="text">' +
-      '<span class="name"></span><span class="line"></span></span></div><div class="stem"></div>';
-    bubblesEl.appendChild(el);
-    return el;
-  }
-
-  function syncBubbleEls() {
-    for (const key of [...bubbleEls.keys()]) {
-      if (!keyToPlot.has(key)) {
-        bubbleEls.get(key).remove();
-        bubbleEls.delete(key);
-      }
-    }
-    for (const key of keyToPlot.keys()) {
-      if (!bubbleEls.has(key)) bubbleEls.set(key, makeBubbleEl());
-    }
-  }
-
-  function updateBubble(key, el, plot, entry, scaleX, scaleY) {
-    const state = entry.room.state;
-    el.style.left = plot.bubble[0] * scaleX + 'px';
-    el.style.top = plot.bubble[1] * scaleY + 'px';
-    el.className = 'bubble' + (state === 'waiting' ? ' state-waiting' : '');
-    el.querySelector('.dot').style.background = NEON[state];
-    el.querySelector('.name').textContent = entry.room.name;
-    el.querySelector('.line').textContent = entry.room.line || state;
-  }
-
-  function positionBubbles() {
-    syncBubbleEls();
-    const scaleX = islandCanvas.clientWidth / island.size[0];
-    const scaleY = islandCanvas.clientHeight / island.size[1];
-    for (const [key, el] of bubbleEls) {
-      const idx = keyToPlot.get(key);
-      const entry = roomEntries.get(key);
-      updateBubble(key, el, island.plots[idx], entry, scaleX, scaleY);
-    }
-  }
-
-  // ---- offshore strip ----
-
-  const offshoreEl = document.getElementById('offshore');
-  const offshoreChips = new Map();
-
-  function makeOffshoreChip() {
-    const chip = document.createElement('div');
-    chip.className = 'offshore-chip';
-    chip.innerHTML = '<span class="dot"></span><span></span>';
-    offshoreEl.appendChild(chip);
-    return chip;
-  }
-
-  function renderOffshore() {
-    const overflow = [...roomEntries.keys()].filter((key) => !keyToPlot.has(key));
-    for (const key of [...offshoreChips.keys()]) {
-      if (!overflow.includes(key)) {
-        offshoreChips.get(key).remove();
-        offshoreChips.delete(key);
-      }
-    }
-    for (const key of overflow) {
-      if (!offshoreChips.has(key)) offshoreChips.set(key, makeOffshoreChip());
-      const entry = roomEntries.get(key);
-      const chip = offshoreChips.get(key);
-      chip.querySelector('.dot').style.background = NEON[entry.room.state];
-      chip.querySelector('span:last-child').textContent = entry.room.agent + ' · ' + entry.room.name;
-    }
-    offshoreEl.hidden = overflow.length === 0;
-  }
-
-  // ---- zoom overlay ----
-
-  const overlayEl = document.getElementById('overlay');
-  const zoomCanvas = document.getElementById('zoom');
-  const zoomCtx = zoomCanvas.getContext('2d');
-  const zoomCaptionEl = document.getElementById('zoomCaption');
-  let zoomKey = null;
-
-  function openZoom(key) {
-    zoomKey = key;
-    overlayEl.hidden = false;
-  }
-
-  function closeZoom() {
-    zoomKey = null;
-    overlayEl.hidden = true;
-  }
-
-  function zoomCaption(room) {
-    let text = room.agent + ' · ' + room.name;
-    const extra = room.task || room.line;
-    if (extra) text += ' · ' + extra;
+  function heroCaption(entry) {
+    if (entry === demoEntry) return 'demo';
+    const r = entry.room;
+    let text = r.agent + ' · ' + r.name;
+    if (r.line) text += ' · ' + r.line;
     return text;
   }
 
-  function renderZoom(t) {
-    if (!zoomKey) return;
-    const entry = roomEntries.get(zoomKey);
-    if (!entry) {
-      closeZoom();
-      return;
-    }
-    sizeSquareCanvas(zoomCanvas);
-    renderRoomFrame(zoomCtx, entry, t);
-    zoomCaptionEl.textContent = zoomCaption(entry.room);
+  function renderHero(t) {
+    const entry = pickHeroEntry();
+    sizeCanvas(heroCanvas);
+    renderRoom(heroCtx, entry, t);
+    heroCaptionEl.textContent = heroCaption(entry);
   }
 
-  overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeZoom(); });
-  document.getElementById('zoomClose').addEventListener('click', closeZoom);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && zoomKey) closeZoom(); });
+  function renderDashboard(t) {
+    for (const [key, entry] of roomEntries) {
+      const card = cardEls.get(key);
+      if (!card) continue;
+      sizeCanvas(card.canvas);
+      renderRoom(card.ctx, entry, t);
+    }
+  }
 
-  // ---- states gallery ----
+  // ---- explainer room + 8-state gallery (static samples) ----
 
-  let gallery = [];
+  function buildStaticRoom(container, room, water) {
+    const canvas = document.createElement('canvas');
+    container.appendChild(canvas);
+    return { canvas, ctx: canvas.getContext('2d'), entry: { room, shown: water } };
+  }
+
+  const explainerRoom = buildStaticRoom(
+    document.getElementById('explainerRoom'),
+    { state: 'running', line: 'Bash npm test', water: 65, since: Date.now() },
+    65
+  );
+
+  let staticGallery = [];
 
   function buildGallery() {
     const el = document.getElementById('gallery');
-    gallery = STATES.map((state) => {
-      const sample = GALLERY_SAMPLES[state];
+    staticGallery = STATES.map((state) => {
+      const sample = SAMPLES[state];
       const figure = document.createElement('figure');
       figure.className = 'gallery-item';
-      const canvas = document.createElement('canvas');
+      const holder = document.createElement('div');
+      holder.className = 'gallery-canvas';
       const caption = document.createElement('figcaption');
-      caption.textContent = state;
-      figure.appendChild(canvas);
+      caption.innerHTML = '<strong>' + state + '</strong><span>' + TRIGGERS[state] + '</span>';
+      figure.appendChild(holder);
       figure.appendChild(caption);
       el.appendChild(figure);
       const room = { state, line: sample.line, water: sample.water, since: Date.now() - 65000 };
-      return { canvas, ctx: canvas.getContext('2d'), entry: { room, shown: sample.water } };
+      return buildStaticRoom(holder, room, sample.water);
     });
   }
 
-  let lastGalleryRender = 0;
+  let lastStaticRender = 0;
 
-  function renderGallery(t, now) {
+  function renderStaticRooms(t, now) {
     if (!(images.room.loaded && images.sheet.loaded)) return;
-    if (now - lastGalleryRender < 125) return;
-    lastGalleryRender = now;
-    for (const g of gallery) {
-      sizeSquareCanvas(g.canvas);
-      renderRoomFrame(g.ctx, g.entry, t);
+    if (now - lastStaticRender < 125) return;
+    lastStaticRender = now;
+    sizeCanvas(explainerRoom.canvas);
+    renderRoom(explainerRoom.ctx, explainerRoom.entry, t);
+    for (const g of staticGallery) {
+      sizeCanvas(g.canvas);
+      renderRoom(g.ctx, g.entry, t);
     }
-  }
-
-  function buildStateKey() {
-    const el = document.getElementById('stateKey');
-    for (const state of STATES) {
-      const item = document.createElement('div');
-      item.className = 'state-key-item';
-      item.innerHTML = '<span class="dot"></span><span></span>';
-      item.querySelector('.dot').style.background = NEON[state];
-      item.querySelector('span:last-child').textContent = state;
-      el.appendChild(item);
-    }
-  }
-
-  // ---- count text ----
-
-  const countEl = document.getElementById('count');
-  const emptyEl = document.getElementById('empty');
-
-  function updateCount() {
-    const n = roomEntries.size;
-    emptyEl.hidden = n > 0;
-    countEl.textContent = n > 0 ? n + (n === 1 ? ' agent' : ' agents') + ' on the island' : '';
   }
 
   // ---- main loop ----
@@ -599,30 +450,23 @@
     lastFrame = now;
     const serverT = (Date.now() + clockOffset) / 1000;
     for (const entry of roomEntries.values()) updateWater(entry, dt);
-    sizeIslandCanvas();
-    drawIsland(serverT);
-    positionBubbles();
-    renderOffshore();
-    renderZoom(serverT);
-    renderGallery(serverT, now);
-    updateCount();
+    updateWater(demoEntry, dt);
+    renderHero(serverT);
+    renderDashboard(serverT);
+    renderStaticRooms(serverT, now);
   }
 
-  islandCanvas.addEventListener('click', handleIslandClick);
-  window.addEventListener('resize', sizeIslandCanvas);
+  fetch('layout.json')
+    .then((r) => r.json())
+    .then((l) => {
+      layout = l;
+      setupImages();
+      buildGallery();
+      requestAnimationFrame(animate);
+    });
 
-  Promise.all([
-    fetch('layout.json').then((r) => r.json()),
-    fetch('island.json').then((r) => r.json()),
-  ]).then(([l, isl]) => {
-    layout = l;
-    island = isl;
-    setupImages();
-    images.island = loadImage(island.image);
-    buildGallery();
-    buildStateKey();
-    requestAnimationFrame(animate);
-  });
-
+  syncDashboard();
+  tickDemo();
+  setInterval(tickDemo, 2200);
   connect();
 })();
